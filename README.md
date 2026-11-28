@@ -16,18 +16,47 @@ A 5×3, 243-ways cascading slot with a boost meter, a modifier reel and free spi
 
 ## Run it
 
+Node 22.
+
 ```bash
 npm install
 npm run dev          # game at http://localhost:5173, server running in a Web Worker
 npm run server       # optional: a real WebSocket server on :8788
 #   then open http://localhost:5173/?server=ws://localhost:8788
-npm test             # 41 tests, about 7 s
-npm run rtp          # 2 million simulated spins; pass a number for more
-npm run lint         # ESLint + Prettier
 npm run storybook    # chrome components and live Pixi pieces
 ```
 
-URL options: `?server=ws://…` connects to a WebSocket server, `?noauto` turns the quality governor off, `?debug` shows a small panel (frame rate and four buttons that ask for a free-spins trigger, a big win, a wild drop or a long cascade) and exposes `window.__boost` (scene, store, controller). A forced result is still a real spin: the server re-spins with its own RNG until the outcome matches, and only when it was started with forcing allowed (the in-browser worker in debug mode, or `ALLOW_FORCE=1 npm run server`). A production server ignores the field, and there is a test for that. `SEED=10 npm run server` makes every spin reproducible (seed 10 opens with free spins, 164 with a wild drop, 407 with a big win).
+| Script | What it does |
+| --- | --- |
+| `npm run typecheck` | TypeScript, strict |
+| `npm run lint` | ESLint (typescript-eslint strict, type-aware) and a Prettier check |
+| `npm run format` | Prettier, write |
+| `npm test` | Vitest: 71 tests, including a 400,000-spin RTP guard |
+| `npm run rtp` | 2 million simulated spins; pass a number for more (`npm run rtp 20000000 7`) |
+| `npm run build` | Type-check and production build (a static site) |
+| `npm run build-storybook` | Static Storybook |
+
+URL options:
+
+- `?server=ws://…` connects to a WebSocket server.
+- `?rules=ukgc` plays under the Great Britain rule set: a spin takes at least 2.5 seconds and cannot be cut short. The server enforces it too.
+- `?debug` shows a small panel (frame rate and four buttons that ask for a free-spins trigger, a big win, a wild drop or a long cascade) and exposes `window.__boost` (scene, store, controller). A forced result is still a real spin: the server re-spins with its own RNG until the outcome matches, and only when it was started with forcing allowed (the in-browser worker in debug mode, or `ALLOW_FORCE=1 npm run server`). A production server ignores the field, and there is a test for that.
+- `?noauto` turns the quality governor off.
+
+Server environment: `SEED=10` makes every spin reproducible (seed 10 opens with free spins, 164 with a wild drop, 407 with a big win), `ALLOW_FORCE=1`, `RULES=ukgc`.
+
+## Documentation
+
+| | |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, who owns which state, one spin step by step, the scene |
+| [docs/protocol.md](docs/protocol.md) | Every message between client and server, with examples |
+| [docs/math.md](docs/math.md) | Paytable, strips, features, return to player and how it is measured |
+| [docs/compliance.md](docs/compliance.md) | Rule sets per market, which rule is enforced where, what is missing |
+| [docs/performance.md](docs/performance.md) | Budgets, measurements, how to measure |
+| [docs/adr](docs/adr) | Eight short decision records: what was chosen, what else was considered |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Conventions and how to add a rule, a message or a component |
+| [CHANGELOG.md](CHANGELOG.md) | What changed, by version |
 
 ## Architecture
 
@@ -36,13 +65,14 @@ src/engine/     the game, as pure TypeScript: no DOM, no Pixi, no timers
   config.ts       symbols, reel strips, paytable, boost ladder, modifier odds, limits
   spin.ts         one spin as a pure function: land, modifier, pay, cascade, repeat
   server.ts       wallets, bet validation and free-spin state per player
-  protocol.ts     the JSON messages (HELLO, SPIN, RESET / WELCOME, SPIN_RESULT, REJECTED)
+  jurisdiction.ts rule sets per market: minimum spin time, whether a spin can be skipped
+  protocol.ts     the JSON messages (HELLO, SPIN, RESET / WELCOME, SPIN_RESULT, REJECTED) and their parsers
   rng.ts          one interface, two generators: crypto for play, seeded for tests
   worker.ts       the server class in a Web Worker, for the static build
 server/         the same server class behind a WebSocket (Node, `ws`)
 src/net/        transport: WebSocket with reconnect, or the worker; the game cannot tell which
 src/state/      Redux Toolkit slice: what the React chrome shows, nothing per-frame
-src/game/       controller (sequences each result into scene moves, sound and store updates), audio
+src/game/       controller (replays each result as scene moves, sound and store updates), celebration rules, audio
 src/scene/      PixiJS: reels, boost meter, modifier reel, particles, win banner, layout
 src/ui/         React chrome, presentational only, so every piece renders in Storybook
 blender/        the symbol models and render script
@@ -86,32 +116,27 @@ Change a number in `config.ts`, run `npm run rtp`, and the report shows what it 
 
 ## Tests and checks
 
-- `npm test` (Vitest): ways evaluation by hand-built grids, cascade refill, reel-strip rules, 20,000-spin invariants (totals, boost steps, modifiers, cap), a full free-spin feature through the server, bet validation, the store reducers, the layout on nine screens, and the RTP guard.
-- `npm run lint`: ESLint (typescript-eslint, React hooks rules) and Prettier.
-- GitHub Actions runs types, lint, tests and the production build on every push.
+`npm test` runs 71 tests in under ten seconds, all in Node:
+
+- **Maths:** ways evaluation on hand-built grids, cascade refill, reel-strip rules, 20,000-spin invariants (totals, boost steps, modifiers, cap), and the RTP guard.
+- **Server:** stake and win, bets off the ladder, an empty wallet, a whole free-spin feature (no stake, bet locked, boost kept, total reported once), reconnect resume, forced results only when allowed, and the pace rule on a fake clock.
+- **Protocol:** malformed and unknown messages are dropped at both ends; unknown fields never reach the server.
+- **Controller:** on a fake clock with a stand-in scene and server: one request per spin, the server's balance adopted at the end, skip allowed or ignored by rule set, a paid spin held for 2.5 seconds under the UKGC rules.
+- **Celebration rules, store reducers, layout on nine screens, frame-rate governor.**
+
+`npm run lint` is ESLint with typescript-eslint's strict, type-aware preset, plus Prettier. GitHub Actions runs types, lint, tests and the production build on every push.
 
 ## Performance
 
-Measured on the production build.
-
-| | |
-| --- | --- |
-| JS + CSS before the first frame (gzip) | 288 KB |
-| Images and fonts before the first frame | 142 KB at 1×, about 195 KB at 2× |
-| Audio files | 0 (synthesised) |
-| Loaded after the first frame | Spine runtime (57 KB gzip) and its coin, only needed for a big win |
-
-- The HTML paints a splash before any script runs.
-- PixiJS runs with `skipExtensionImports`: only events and filters are registered, and only the WebGL back end is fetched (it is `modulepreload`ed).
-- The symbol atlas ships at two sizes and the scene picks by device pixels per cell.
-- A reel that is spinning is one quad. Particles are one `ParticleContainer` with a recycled pool. Nothing allocates per frame.
-- A quality governor watches the frame rate and offers Lite (1× resolution, no MSAA, fewer particles, no equaliser) once if HD stays under 42 fps.
+Production build, headless Chrome at 1440 × 900: **289 KB** of JS and CSS (gzip) and **142 KB** of images and fonts before the first frame, no audio files, Spine loaded after it. Frame rate on real phones has not been measured yet. Budgets, method and the full list of what keeps it fast are in [docs/performance.md](docs/performance.md).
 
 ## Player safety
 
-- A win that does not beat the stake gets no banner and no fanfare, only the cascade's own feedback.
-- No autoplay and no turbo. Pressing spin again while the reels turn skips the waits; it never changes the result.
+- A spin that returns no more than it cost is not presented as a win: no jingle, no banner, no fanfare.
+- No autoplay and no turbo, in any rule set. Under the default rules a second press skips the waits; it never changes the result. Under the UKGC rules it does nothing, and a spin takes at least 2.5 seconds (the server refuses a faster one).
 - Balance, bet and win are always on screen, and the rules dialog states the return, hit rate and win cap.
+
+More in [docs/compliance.md](docs/compliance.md).
 
 ## Assets and licences
 
@@ -119,12 +144,13 @@ See [ASSET_LICENSES.md](ASSET_LICENSES.md). Short version: symbols, backdrop and
 
 ## Shared code
 
-`src/net/transport.ts`, `src/scene/Particles.ts`, `src/scene/spineCoin.ts` and the win banner are lifted from [Crystal Rush](https://github.com/zedysh/pixijs-crystal-rush), the roulette game in the same series. They are kept free of game-specific imports so they can move into a shared workspace package; that move is the next step.
+This is the second game in a series with [Crystal Rush](https://github.com/zedysh/pixijs-crystal-rush), a roulette. The two repositories keep a declared list of identical files (tooling, RNG, frame-rate governor, Spine loader) and share the design of the transport, particles and win banner. Why it is two repositories for now, and what moves into a shared package next, is in [ADR 7](docs/adr/0007-two-repos-shared-modules.md).
 
 ## Next steps
 
-- Shared workspace packages for the transport, particles, banner and chrome.
+- One workspace with Crystal Rush and the shared modules as packages.
+- Frame rate and memory measured on real phones, recorded in `docs/performance.md`.
+- A player session and an idempotent spin request, so a dropped connection can ask what happened.
 - Playwright visual tests per game state, with the seeded server as the fixture.
 - An original Spine character for the wild.
-- Frame rate and memory measured on real phones, recorded here.
 - Recorded stems in place of the synthesised music layers.

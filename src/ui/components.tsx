@@ -17,9 +17,11 @@ import {
 import type { Force } from '../engine/protocol';
 import { MODIFIER_LABELS } from '../scene/ModifierReel';
 import type { FeatureView, Phase } from '../state/store';
+import { DEFAULT_RULES, type JurisdictionRules } from '../engine/jurisdiction';
 
 // ---------- top bar ----------
 
+/** Connection status and the three settings buttons. Nothing here is money. */
 export interface TopBarProps {
   connection: 'connecting' | 'online' | 'offline';
   transport: 'websocket' | 'worker' | null;
@@ -30,6 +32,7 @@ export interface TopBarProps {
   onInfo: () => void;
 }
 
+/** Brand, connection status and the sound, quality and rules buttons. */
 export function TopBar(p: TopBarProps) {
   const link =
     p.connection !== 'online'
@@ -90,6 +93,7 @@ const SpeakerOff = () => (
 
 // ---------- status ----------
 
+/** What the status line needs to describe the spin: phase, modifier and free-spin progress. */
 export interface StatusProps {
   phase: Phase;
   feature: FeatureView | null;
@@ -115,6 +119,7 @@ export function StatusPill({ phase, feature, boost, modifier }: StatusProps) {
 
 // ---------- controls ----------
 
+/** `balance`, `bet` and `win` are whole cents. */
 export interface ControlBarProps {
   balance: number;
   bet: number;
@@ -130,6 +135,7 @@ export interface ControlBarProps {
   onReset: () => void;
 }
 
+/** Balance, bet stepper, spin button and win. The bet is locked while a spin or a feature is running. */
 export function ControlBar(p: ControlBarProps) {
   const busy = p.phase !== 'idle';
   const locked = busy || p.feature !== null;
@@ -182,6 +188,7 @@ export function ControlBar(p: ControlBarProps) {
   );
 }
 
+/** A labelled money value (balance, bet, win), in cents. */
 export function Plate({ label, value, className = '' }: { label: string; value: number; className?: string }) {
   return (
     <div className={`plate ${className}`}>
@@ -222,7 +229,11 @@ export function SymbolIcon({ name, size = 40 }: { name: SymbolName; size?: numbe
 
 const pay = (hundredths: number) => `${(hundredths / 100).toFixed(2)}×`;
 
-export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * The rules: paytable, features, return to player, and the pacing rule set when one is in force.
+ * A native `<dialog>`, so focus trapping and Escape come from the browser.
+ */
+export function InfoDialog({ open, onClose, rules = DEFAULT_RULES }: { open: boolean; onClose: () => void; rules?: JurisdictionRules }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -302,9 +313,14 @@ export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => vo
         </ul>
         <p className="info-small">
           Return to player 95.98% over 20 million simulated spins, about a fifth of it from free spins. A spin wins 42% of the time. The
-          most one spin or feature can pay is {MAX_WIN_BETS.toLocaleString('en-US')}× the bet. Space or Enter spins; pressing again skips
-          ahead.
+          most one spin or feature can pay is {MAX_WIN_BETS.toLocaleString('en-US')}× the bet. Space or Enter spins
+          {rules.allowSkip ? '; pressing again skips ahead.' : '.'}
         </p>
+        {rules.minSpinMs > 0 && (
+          <p className="info-small">
+            This session follows a rule set that paces play: a spin takes at least {rules.minSpinMs / 1000} seconds and cannot be cut short.
+          </p>
+        )}
         <p className="info-small">This is a portfolio demo that plays with credits. The maths is simulated, not certified.</p>
         <button className="key info-close" onClick={onClose}>
           Close
@@ -316,6 +332,7 @@ export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => vo
 
 // ---------- debug ----------
 
+/** `fps` is the scene's half-second average. `onForce` asks the server for a kind of result. */
 export interface DebugPanelProps {
   disabled: boolean;
   /** Reads the scene's frame rate. */
@@ -352,6 +369,7 @@ export function DebugPanel({ disabled, fps, onForce }: DebugPanelProps) {
   );
 }
 
+/** A short message from the game (not enough credits, a refused spin). It dismisses itself after a few seconds. */
 export function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => void }) {
   useEffect(() => {
     if (!text) return;

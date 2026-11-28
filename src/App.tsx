@@ -99,7 +99,7 @@ export default function App() {
       />
       {DEBUG && <DebugPanel disabled={g.phase !== 'idle' || g.feature !== null} fps={readFps} onForce={(kind) => controller.spin(kind)} />}
       <Notice text={g.notice} onDismiss={dismiss} />
-      <InfoDialog open={infoOpen} onClose={() => setInfoOpen(false)} />
+      <InfoDialog open={infoOpen} onClose={() => setInfoOpen(false)} rules={g.rules} />
     </div>
   );
 }

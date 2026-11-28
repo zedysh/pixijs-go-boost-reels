@@ -12,6 +12,7 @@ interface Segment {
   label: Text;
 }
 
+/** See the file header. */
 export class BoostMeter extends Container {
   private panel = new Graphics();
   private segments: Segment[] = [];
@@ -37,6 +38,7 @@ export class BoostMeter extends Container {
     this.eventMode = 'none';
   }
 
+  /** Fit into `rect` (CSS pixels): vertical beside the reels on a wide screen, horizontal above them on a phone. */
   layout(rect: Rect, vertical: boolean) {
     this.position.set(rect.x, rect.y);
     const n = this.segments.length;

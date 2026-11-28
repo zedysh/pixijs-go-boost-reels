@@ -48,7 +48,9 @@ class Engine {
       void this.ctx.resume();
       return false;
     }
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    // Older Safari only has the prefixed constructor.
+    const globals = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+    const Ctx = globals.AudioContext ?? globals.webkitAudioContext;
     if (!Ctx) return false;
     const ctx = (this.ctx = new Ctx());
     this.master = ctx.createGain();
@@ -87,7 +89,9 @@ class Engine {
 
   /** Route a node to the output and, optionally, some of it to the reverb. */
   out(node: AudioNode, send = 0, bus: AudioNode | null = null) {
-    node.connect(bus ?? this.dry!);
+    const target = bus ?? this.dry;
+    if (!target) return;
+    node.connect(target);
     if (send > 0 && this.wet && this.ctx) {
       const g = this.ctx.createGain();
       g.gain.value = send;
@@ -163,7 +167,6 @@ const engine = new Engine();
 
 class Music {
   private layers: GainNode[] = [];
-  private bus: GainNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private origin = 0; // context time of step 0
   private step = 0;
@@ -173,14 +176,14 @@ class Music {
   start() {
     const ctx = engine.ctx;
     if (!ctx || this.timer) return;
-    this.bus = ctx.createGain();
-    this.bus.gain.value = 0.5;
-    engine.out(this.bus, 0.25);
+    const bus = ctx.createGain();
+    bus.gain.value = 0.5;
+    engine.out(bus, 0.25);
     const volumes = [0.9, 0.0001, 0.0001, 0.0001, 0.0001];
     this.layers = volumes.map((v) => {
       const g = ctx.createGain();
       g.gain.value = v;
-      g.connect(this.bus!);
+      g.connect(bus);
       return g;
     });
     this.origin = ctx.currentTime + 0.08;
@@ -189,6 +192,7 @@ class Music {
     this.timer = setInterval(() => this.schedule(), 25);
   }
 
+  /** Stop scheduling new notes. Notes already scheduled play out. */
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -265,16 +269,19 @@ class Sfx {
     return ctx ? ctx.currentTime + delay : null;
   }
 
+  /** A button press. */
   ui() {
     const t = this.at();
     if (t !== null) engine.tone(t, 880, 0.05, 'triangle', 0.12);
   }
 
+  /** A refused spin. */
   reject() {
     const t = this.at();
     if (t !== null) engine.tone(t, 150, 0.22, 'sawtooth', 0.14, { glide: 90, cutoff: 600 });
   }
 
+  /** The reels start. */
   spin() {
     const t = this.at();
     if (t !== null) engine.hit(t, 0.4, 0.14, 'bandpass', 500, { sweepTo: 2600, q: 0.6 });
@@ -329,7 +336,10 @@ class Sfx {
   modifier(active: boolean) {
     const t = this.at();
     if (t === null) return;
-    if (!active) return engine.tone(t, 300, 0.08, 'triangle', 0.1);
+    if (!active) {
+      engine.tone(t, 300, 0.08, 'triangle', 0.1);
+      return;
+    }
     [0, 1, 2].forEach((i) => engine.tone(t + i * 0.06, 660 * 1.26 ** i, 0.22, 'square', 0.09, { cutoff: 3600, send: 0.5 }));
   }
 
@@ -374,9 +384,12 @@ class Sfx {
   }
 }
 
+/** The layered music loop and its beat clock. */
 export const music = new Music();
+/** One-shot sound effects, all synthesised. */
 export const sfx = new Sfx();
 
+/** The audio engine: unlocking on first gesture, mute, output routing. */
 export const audio = {
   /** Call from a user gesture. Starts the music the first time. */
   unlock() {

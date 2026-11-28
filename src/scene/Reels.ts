@@ -11,6 +11,7 @@ import type { Cell, Grid } from '../engine/spin';
 import type { Rect } from './layout';
 import { BLUR_STRIP } from './textures';
 import { SYMBOL_COLORS, THEME } from './theme';
+import { wait } from './timing';
 
 // One light band sweeping diagonally across whatever the filter covers, added only where there
 // is something to shine on. All winning symbols share a single filter pass.
@@ -31,7 +32,6 @@ void main() {
 `;
 
 const DIMMED = 0x4d5761;
-const wait = (seconds: number) => new Promise<void>((resolve) => gsap.delayedCall(seconds, resolve));
 const key = (reel: number, row: number) => reel * ROWS + row;
 
 interface Column {
@@ -41,6 +41,7 @@ interface Column {
   spinning: boolean;
 }
 
+/** The 5×3 reel window. See the file header for how spinning, cascades and win highlights are drawn. */
 export class Reels extends Container {
   private clip = new Graphics();
   private masked = new Container();
@@ -53,6 +54,8 @@ export class Reels extends Container {
   private teaser = new Graphics();
   private teased = -1;
   private shine: Filter | null = null;
+  /** The shine filter's uniform values, typed here because Pixi exposes filter resources as `any`. */
+  private shineUniforms: { uProgress: number } | null = null;
   private shineState = { progress: 0 };
   private glowPool: Sprite[] = [];
   private columns: Column[] = [];
@@ -91,16 +94,20 @@ export class Reels extends Container {
   setShine(enabled: boolean) {
     if (!enabled) {
       this.shine = null;
+      this.shineUniforms = null;
       this.winLayer.filters = null;
       return;
     }
-    this.shine ??= Filter.from({
+    if (this.shine) return;
+    this.shine = Filter.from({
       gl: { vertex: defaultFilterVert, fragment: SHINE_FRAGMENT },
       resources: { shine: { uProgress: { value: 0, type: 'f32' } } },
       resolution: 'inherit',
     });
+    this.shineUniforms = (this.shine.resources as { shine: { uniforms: { uProgress: number } } }).shine.uniforms;
   }
 
+  /** Fit into `rect` (CSS pixels) with square cells of `cell` pixels. */
   layout(rect: Rect, cell: number) {
     this.position.set(rect.x, rect.y);
     this.baseY = rect.y;
@@ -138,6 +145,7 @@ export class Reels extends Container {
     grid.forEach((column, reel) => this.fill(reel, column));
   }
 
+  /** Start every reel rolling. Any win highlight still on screen is cleared first. */
   startSpin() {
     this.settle();
     this.frames.clear();
@@ -272,7 +280,7 @@ export class Reels extends Container {
           delay: 0.1,
           ease: 'power1.inOut',
           onUpdate: () => {
-            shine.resources.shine.uniforms.uProgress = this.shineState.progress;
+            if (this.shineUniforms) this.shineUniforms.uProgress = this.shineState.progress;
           },
         },
       );

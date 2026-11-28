@@ -1,7 +1,8 @@
 // One interface, two carriers: a real WebSocket to the game server, or the same server class in a
 // Web Worker for the static demo. The game code never knows which one it is talking to.
-import type { ClientMessage, ServerMessage } from '../engine/protocol';
+import { type ClientMessage, type ServerMessage, parseServerMessage } from '../engine/protocol';
 
+/** A connection to the game server. The game sends and receives typed messages and never sees the carrier. */
 export interface Transport {
   readonly kind: 'websocket' | 'worker';
   send(msg: ClientMessage): void;
@@ -13,17 +14,26 @@ type Handlers = {
   onStatus: (status: 'connecting' | 'online' | 'offline') => void;
 };
 
+/** Hand a raw frame to the game, or drop it if it is not a message this build understands. */
+function deliver(raw: string, h: Handlers): void {
+  const msg = parseServerMessage(raw);
+  if (msg) h.onMessage(msg);
+  else console.warn('Dropped a message the client does not understand');
+}
+
 class WorkerTransport implements Transport {
   readonly kind = 'worker' as const;
   private worker: Worker;
   constructor(h: Handlers) {
     this.worker = new Worker(new URL('../engine/worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<string>) => h.onMessage(JSON.parse(e.data));
+    this.worker.onmessage = (e: MessageEvent<string>) => deliver(e.data, h);
     h.onStatus('online');
   }
+  /** Post a message to the worker. It is always "connected", so nothing is ever queued. */
   send(msg: ClientMessage) {
     this.worker.postMessage(JSON.stringify(msg));
   }
+  /** Stop the worker. */
   close() {
     this.worker.terminate();
   }
@@ -51,7 +61,7 @@ class SocketTransport implements Transport {
       this.socket.send(JSON.stringify(this.hello));
       this.queue.splice(0).forEach((m) => this.socket.send(m));
     };
-    this.socket.onmessage = (e) => this.h.onMessage(JSON.parse(String(e.data)));
+    this.socket.onmessage = (e) => deliver(String(e.data), this.h);
     this.socket.onclose = () => {
       if (this.closed) return;
       this.h.onStatus('offline');
@@ -60,11 +70,13 @@ class SocketTransport implements Transport {
       setTimeout(() => !this.closed && this.open(), wait);
     };
   }
+  /** Send now, or queue until the socket is open again. */
   send(msg: ClientMessage) {
     const raw = JSON.stringify(msg);
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(raw);
     else this.queue.push(raw);
   }
+  /** Close for good: no reconnect is attempted after this. */
   close() {
     this.closed = true;
     this.socket.close();

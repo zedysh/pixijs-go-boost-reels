@@ -3,6 +3,7 @@
 import { Assets, type Renderer } from 'pixi.js';
 import { Spine, SpinePipe } from '@esotericsoftware/spine-pixi-v8';
 
+/** Load the Spine coin and return a ready instance. The first call fetches the runtime chunk, skeleton and atlas. */
 export async function loadCoin(renderer: Renderer): Promise<Spine> {
   // Spine registers its render pipe as a Pixi extension when the module is imported. Renderers
   // collect their pipes at creation, so one that already exists has to be given the pipe by hand.
@@ -12,5 +13,6 @@ export async function loadCoin(renderer: Renderer): Promise<Spine> {
   Assets.add({ alias: 'coinSkeleton', src: `${import.meta.env.BASE_URL}spine/coin-pro.skel` });
   Assets.add({ alias: 'coinAtlas', src: `${import.meta.env.BASE_URL}spine/coin.atlas` });
   await Assets.load(['coinSkeleton', 'coinAtlas']);
-  return Spine.from({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
+  // `Spine.from` is deprecated in the 4.3 runtime; the constructor takes the same options.
+  return new Spine({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
 }

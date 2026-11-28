@@ -1,6 +1,7 @@
 // Every colour and font the scene uses. The look is a mixing desk at night: ink-blue room,
 // brushed aluminium rack, cream print, and level-meter colours that run green to red.
 
+/** Every colour the scene uses, in one place. */
 export const THEME = {
   ink: 0x061018,
   deep: 0x0b2130,
@@ -21,6 +22,8 @@ export const SYMBOL_COLORS: readonly number[] = [
   0x26c4b0, 0x3a86ff, 0x9a6bff, 0xff9226, 0xff3d57, 0xf2e6cf, 0xffa51e, 0xe8203a, 0xdfe6f0, 0xffc24a, 0xbfd4ff,
 ];
 
+/** Font family names, as loaded through CSS by @fontsource. */
 export const FONT_DISPLAY = 'Unbounded';
 export const FONT_UI = 'Hanken Grotesk';
+/** Name of the glyph atlas built by `installBitmapFont`, used for every number that changes. */
 export const BITMAP_FONT = 'BoostDigits';

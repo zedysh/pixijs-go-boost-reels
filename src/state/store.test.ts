@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BETS, DEFAULT_BET } from '../engine/config';
+import { DEFAULT_RULES, UKGC_RULES } from '../engine/jurisdiction';
 import { actions, reducer, type GameState } from './store';
 
 const fresh = () => reducer(undefined, { type: '@@init' });
-const idle = (): GameState => reducer(fresh(), actions.welcomed({ balance: 10_000, feature: null }));
+const idle = (): GameState => reducer(fresh(), actions.welcomed({ balance: 10_000, feature: null, rules: DEFAULT_RULES }));
 
 describe('game store', () => {
   it('starts connecting and goes idle on welcome', () => {
@@ -49,5 +50,11 @@ describe('game store', () => {
   it('puts the screen back when the server refuses', () => {
     const s = reducer(reducer(idle(), actions.spinStarted({ free: false })), actions.rejected({ balance: 10_000, notice: 'No' }));
     expect(s).toMatchObject({ phase: 'idle', balance: 10_000, notice: 'No' });
+  });
+
+  it('adopts the rule set the server sends', () => {
+    expect(idle().rules).toEqual(DEFAULT_RULES);
+    const uk = reducer(fresh(), actions.welcomed({ balance: 10_000, feature: null, rules: UKGC_RULES }));
+    expect(uk.rules).toMatchObject({ id: 'ukgc', minSpinMs: 2500, allowSkip: false });
   });
 });

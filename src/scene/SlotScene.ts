@@ -1,7 +1,16 @@
-// The Pixi side of the game: owns the Application, the layers and the layout, and exposes the
-// handful of presentation moves the controller sequences (spin, land, stamp, cascade, celebrate).
-// It knows nothing about the server or the rules; it draws what it is handed.
-// Only the Pixi features this game uses are registered (see skipExtensionImports below).
+/**
+ * The Pixi side of the game. It owns the Application, the layers and the layout, and exposes the
+ * presentation moves the controller sequences: startSpin → landModifier → stopReel → stampWilds →
+ * playStep (per cascade) → celebrate → settle.
+ *
+ * It never decides anything: every symbol and amount it shows is passed in from a server
+ * message. It also never reads the Redux store; the controller pushes what it needs.
+ *
+ * Layers, back to front: backdrop · tint · feature glow · equaliser · world (frame, reels,
+ * meter, modifier; punched as one) · particles · popups · dimmer · win banner.
+ *
+ * Only the Pixi features this game uses are registered (see skipExtensionImports below).
+ */
 import 'pixi.js/events';
 import 'pixi.js/filters'; // one custom filter: the shine across winning symbols
 import { Application, BitmapText, Container, FillGradient, Graphics, NineSliceSprite, Sprite, Texture } from 'pixi.js';
@@ -12,6 +21,7 @@ import { BoostMeter } from './BoostMeter';
 import { CHROME, computeLayout, type Layout } from './layout';
 import { ModifierReel } from './ModifierReel';
 import { Particles } from './Particles';
+import { QualityGovernor } from './QualityGovernor';
 import { Reels } from './Reels';
 import {
   FRAME,
@@ -25,17 +35,20 @@ import {
 } from './textures';
 import { BITMAP_FONT, SYMBOL_COLORS, THEME } from './theme';
 import { WinBanner, type Tier, type WinHooks } from './WinBanner';
+import { wait } from './timing';
 
+/** HD or Lite. */
 export type Quality = 'high' | 'low';
+/** What the scene reports back. It never dispatches to the store itself. */
 export interface SceneCallbacks {
   /** The frame rate stayed low in HD: the app should offer Lite. */
   onSlowDevice?: () => void;
 }
 
-const wait = (seconds: number) => new Promise<void>((resolve) => gsap.delayedCall(seconds, resolve));
 const BARS = 30;
 const BEAT = 60 / 112 / 2; // an eighth note at the music's tempo, for the equaliser
 
+/** See the file header. */
 export class SlotScene {
   private app = new Application();
   private bg = new Graphics();
@@ -62,7 +75,10 @@ export class SlotScene {
   private boost = 0;
   private beatClock = 0;
   private destroyed = false;
+  /** Resolves when the scene is built. destroy() waits on it: tearing Pixi down mid-init throws. */
   private ready: Promise<void> | null = null;
+  /** True once the scene is built; until then quality changes only record the setting. */
+  private built = false;
   /** Last measured frame rate, for the debug hook and the quality governor. */
   fps = 60;
 
@@ -71,6 +87,12 @@ export class SlotScene {
     private cb: SceneCallbacks = {},
   ) {}
 
+  /** Read through a method so the check is not narrowed away across an `await`: destroy() can run while init waits. */
+  private isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  /** Create the PixiJS application and build the scene showing `grid`. Safe to call twice: the second call returns the first promise. */
   init(quality: Quality, grid: Grid): Promise<void> {
     this.quality = quality;
     this.ready ??= this.build(grid);
@@ -99,7 +121,7 @@ export class SlotScene {
     this.layout = computeLayout(this.app.screen.width, this.app.screen.height);
     const small = this.layout.cell * this.resolutionFor(this.quality) <= SMALL_UNTIL;
     const [symbols, set] = await Promise.all([loadSymbols(small), loadSet(small)]);
-    if (this.destroyed) return;
+    if (this.isDestroyed()) return;
     installBitmapFont();
 
     if (set.studio) {
@@ -150,35 +172,21 @@ export class SlotScene {
     });
 
     this.reels.show(grid);
+    this.built = true;
     this.app.renderer.on('resize', () => this.relayout());
     this.relayout();
     this.applyQuality(this.quality);
 
-    let elapsed = 0,
-      frames = 0,
-      slow = 0,
-      samples = 0;
+    const governor = new QualityGovernor();
     const auto = !new URLSearchParams(location.search).has('noauto');
     this.app.ticker.add((t) => {
       const dt = Math.min(t.deltaMS / 1000, 0.1);
       this.reels.update(dt);
       this.particles.update(dt);
       this.updateBars(dt);
-      elapsed += t.elapsedMS;
-      frames++;
-      if (elapsed > 500) {
-        this.fps = Math.round((frames * 1000) / elapsed);
-        elapsed = 0;
-        frames = 0;
-        // Quality governor: three seconds under 42 fps (after warm-up) asks for Lite, once.
-        if (auto && this.quality === 'high' && ++samples > 6) {
-          slow = this.fps < 42 ? slow + 1 : 0;
-          if (slow >= 6) {
-            slow = 0;
-            this.cb.onSlowDevice?.();
-          }
-        }
-      }
+      const verdict = governor.frame(t.elapsedMS, auto && this.quality === 'high');
+      this.fps = governor.fps;
+      if (verdict === 'slow') this.cb.onSlowDevice?.();
     });
     this.loadCoin();
   }
@@ -194,10 +202,11 @@ export class SlotScene {
         .catch(() => undefined); // the banner works without it
     };
     // The timeout matters: a game that renders every frame may never be "idle".
-    if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 2500 });
+    if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 2500 });
     else setTimeout(load, 1200);
   }
 
+  /** Tear the scene down. Waits for `init` first: PixiJS v8 throws if it is destroyed half way through initialising. */
   destroy() {
     this.destroyed = true;
     const done = () => {
@@ -214,9 +223,10 @@ export class SlotScene {
     return q === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
   }
 
+  /** Switch between HD and Lite: resolution, particle budget, the shine filter and the equaliser. */
   applyQuality(q: Quality) {
     this.quality = q;
-    if (!this.app.renderer || !this.particles) return;
+    if (!this.built) return;
     const res = this.resolutionFor(q);
     if (this.app.renderer.resolution !== res) this.app.renderer.resize(this.app.screen.width, this.app.screen.height, res);
     this.particles.budget = q === 'high' ? 420 : 140;
@@ -356,6 +366,7 @@ export class SlotScene {
   /** Hook for the modifier reel's tick sound. */
   onModifierTick: (() => void) | null = null;
 
+  /** Set every reel and the modifier reel rolling. They roll until told where to stop. */
   startSpin() {
     this.energy = 0.7;
     this.reels.settle();
@@ -363,10 +374,12 @@ export class SlotScene {
     this.modifier.spin();
   }
 
+  /** Stop the modifier reel on `modifier`. Resolves when it has landed. */
   landModifier(modifier: Modifier) {
     return this.modifier.land(modifier);
   }
 
+  /** Stop one reel on `column` (top to bottom). Resolves when its symbols have touched down. */
   stopReel(reel: number, column: readonly SymbolId[]) {
     return this.reels.stopReel(reel, column);
   }
@@ -446,7 +459,7 @@ export class SlotScene {
       this.layout.banner.scale,
       note,
       {
-        onTick: hooks.onTick,
+        ...(hooks.onTick && { onTick: hooks.onTick }),
         onTier: (reached) => {
           this.particles.shower(this.quality === 'high' ? coins[reached] : Math.round(coins[reached] / 3));
           this.punch(reached === 'big' ? 1.5 : 2.5);

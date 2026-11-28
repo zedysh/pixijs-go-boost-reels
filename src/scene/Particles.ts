@@ -3,6 +3,7 @@
 import { Container, Particle, ParticleContainer, Rectangle, type Texture } from 'pixi.js';
 import gsap from 'gsap';
 
+/** Frames of the one particle atlas. */
 export interface ParticleTextures {
   coin: Texture;
   shard: Texture;
@@ -21,6 +22,10 @@ interface Live {
   spin: boolean;
 }
 
+/**
+ * Coins and sparks. One `ParticleContainer` and one atlas, so every particle on screen is a single draw call.
+ * Particles are pooled and capped by `budget`; a burst that would exceed it is simply smaller.
+ */
 export class Particles extends Container {
   private pc: ParticleContainer<Particle>;
   private live: Live[] = [];
@@ -43,6 +48,7 @@ export class Particles extends Container {
     this.eventMode = 'none';
   }
 
+  /** Tell the container the canvas size (CSS px). Its bounds are not computed from the particles. */
   resize(w: number, h: number) {
     this.width_ = w;
     this.height_ = h;
@@ -109,6 +115,7 @@ export class Particles extends Container {
     }
   }
 
+  /** Move every live particle by `dt` seconds and return the finished ones to the pool. */
   update(dt: number) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i];

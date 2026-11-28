@@ -1,19 +1,28 @@
-// The conductor. It owns the connection to the server and turns each message into a sequence of
-// scene moves, sounds and store updates. The scene draws, the store holds what the chrome shows,
-// the server decides; this file is the only place that knows the order things happen in.
+/**
+ * The conductor. It owns the connection to the server and turns each message into a sequence of
+ * scene moves, sounds and store updates. The scene draws, the store holds what the chrome shows,
+ * the server decides; this file is the only place that knows the order things happen in.
+ *
+ * Nothing here picks an outcome. `present()` replays a `SPIN_RESULT` exactly as it arrived; the
+ * only freedom it has is timing, and the rule set (engine/jurisdiction.ts) limits that too.
+ */
 import { BETS, MAX_BOOST, REELS, SCATTER, SCATTER_REELS, WILD, formatCents } from '../engine/config';
-import type { Force, ServerMessage } from '../engine/protocol';
+import type { Force, RejectReason, ServerMessage } from '../engine/protocol';
 import { evaluate, windowAt, type Grid } from '../engine/spin';
 import { createTransport, type Transport } from '../net/transport';
 import type { SlotScene } from '../scene/SlotScene';
 import type { Tier } from '../scene/WinBanner';
 import { actions, store } from '../state/store';
 import { EIGHTH, audio, music, sfx } from './audio';
+import { beatsStake, earnsBanner } from './celebration';
 
 type SpinResult = Extract<ServerMessage, { type: 'SPIN_RESULT' }>;
 
+const PARAMS = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 /** `?debug` in the URL: asks the local server to allow forced results and shows the debug panel. */
-export const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
+export const DEBUG = PARAMS.has('debug');
+/** `?rules=ukgc`: asks the local demo server for a rule set. A real server decides this itself. */
+const REQUESTED_RULES = PARAMS.get('rules');
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
@@ -25,10 +34,22 @@ export const OPENING_GRID: Grid = (() => {
   }
 })();
 
+/** What the player is told when the server refuses a spin. */
+const REJECT_NOTICES: Record<RejectReason, string> = {
+  bet: 'The server did not accept that bet.',
+  funds: 'Not enough credits for this bet.',
+  pace: 'That was a little too fast. Try again.',
+};
+
+/**
+ * Extra hold on top of a rule set's minimum spin time, in ms. The client times a spin from the
+ * press and the server from when the request arrives, so without a margin a request that travels
+ * faster than the one before it could reach the server a few milliseconds early and be refused.
+ */
+export const PACE_MARGIN_MS = 150;
+
 /** How long a reel takes from "stop" to touching down, so its sound can land on the beat. */
 const TOUCHDOWN = 0.22;
-/** A win below this many bets is counted in the panel only, with no banner. */
-const BANNER_FROM = 5;
 
 class GameController {
   private scene: SlotScene | null = null;
@@ -45,22 +66,25 @@ class GameController {
     onTier: (tier: Tier) => sfx.fanfare(tier !== 'big'),
   };
 
+  /** Connect a built scene. */
   attach(scene: SlotScene) {
     this.scene = scene;
     scene.onModifierTick = () => sfx.tick();
   }
 
+  /** Open the transport and say hello. `?debug` and `?rules=…` are passed on for the local demo server. */
   start() {
     this.transport = createTransport(
       {
         onMessage: (msg) => this.onMessage(msg),
         onStatus: (status) => store.dispatch(actions.connectionChanged(status)),
       },
-      { type: 'HELLO', debug: DEBUG },
+      REQUESTED_RULES ? { type: 'HELLO', debug: DEBUG, rules: REQUESTED_RULES } : { type: 'HELLO', debug: DEBUG },
     );
     store.dispatch(actions.transportChosen(this.transport.kind));
   }
 
+  /** Close the transport and release timers. The scene is left for its owner to destroy. */
   stop() {
     if (this.autoTimer) clearTimeout(this.autoTimer);
     this.transport?.close();
@@ -69,6 +93,7 @@ class GameController {
     music.setLevel(0);
   }
 
+  /** Move the bet one step up or down the ladder. */
   stepBet(direction: 1 | -1) {
     const before = store.getState().game.bet;
     store.dispatch(actions.betStepped(direction));
@@ -90,7 +115,9 @@ class GameController {
     if (!this.scene || !this.transport) return;
     audio.unlock();
     if (s.phase === 'spinning' || s.phase === 'resolving') {
-      // a second press never changes the result; it only skips the waiting
+      // A second press never changes the result; it only skips the waiting, and only where the
+      // rule set allows a spin to be cut short at all.
+      if (!s.rules.allowSkip) return;
       this.hurry = true;
       this.scene.skip();
       return;
@@ -122,6 +149,7 @@ class GameController {
           actions.welcomed({
             balance: msg.balance,
             feature: f ? { played: f.total - f.remaining, total: f.total, win: f.win } : null,
+            rules: msg.rules,
           }),
         );
         if (f) {
@@ -140,7 +168,7 @@ class GameController {
         store.dispatch(
           actions.rejected({
             balance: msg.balance,
-            notice: msg.reason === 'funds' ? 'Not enough credits for this bet.' : 'The server did not accept that bet.',
+            notice: REJECT_NOTICES[msg.reason],
           }),
         );
         sfx.reject();
@@ -201,10 +229,13 @@ class GameController {
     }
 
     // Cascades: each one pays at the current boost, then the meter climbs a step.
+    const ahead = beatsStake(outcome.win, msg.free ? 0 : bet);
     let total = 0;
     for (const step of outcome.steps) {
       music.setLevel(Math.min(4, level + 1));
-      sfx.win(level);
+      // The win jingle is for spins that pay more than they cost. A smaller return still shows
+      // which symbols paid and clears them, but is not dressed up as a win.
+      if (ahead) sfx.win(level);
       await scene.playStep(
         step,
         () => sfx.clear(),
@@ -222,7 +253,7 @@ class GameController {
     this.grid = outcome.steps.at(-1)?.grid ?? restingGrid(outcome);
 
     // A win that does not beat the stake is not celebrated: no banner, no fanfare.
-    if (outcome.win >= bet * BANNER_FROM) {
+    if (earnsBanner(outcome.win, bet)) {
       const note = outcome.capped ? 'Maximum win reached' : `${(outcome.win / bet).toFixed(1)}× your bet`;
       await scene.celebrate(outcome.win, bet, note, this.winHooks);
     }
@@ -248,6 +279,10 @@ class GameController {
     scene.setBoost(boost);
     scene.settle();
     music.setLevel(msg.freeSpins ? 1 : 0);
+    // A paid spin may not finish faster than the rule set's minimum, however quickly it resolved.
+    const { minSpinMs } = store.getState().game.rules;
+    if (!msg.free && minSpinMs > 0) await sleep(minSpinMs + PACE_MARGIN_MS - (performance.now() - this.startedAt));
+
     // while a feature runs the server reports its running total; on the last spin, the final one
     const featureWin = msg.freeSpins && msg.free ? msg.freeSpins.win : msg.featureWin;
     dispatch(actions.settled({ balance: msg.balance, featureWin, featureOver, boost }));
@@ -262,4 +297,5 @@ function restingGrid(outcome: SpinResult['outcome']): Grid {
   return grid;
 }
 
+/** The game's single controller. `App.tsx` attaches the scene and starts it. */
 export const controller = new GameController();

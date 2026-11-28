@@ -19,13 +19,22 @@ export interface Report {
   buckets: Record<string, number>;
 }
 
+type SpinResult = Extract<ServerMessage, { type: 'SPIN_RESULT' }>;
+
 export function simulate(spins: number, seed = 1): Report {
   const bet = BETS[2];
   const server = new SlotServer(seededRng(seed));
-  let last: Extract<ServerMessage, { type: 'SPIN_RESULT' }> | null = null;
+  const results: SpinResult[] = [];
   server.connect('sim', (msg) => {
-    if (msg.type === 'SPIN_RESULT') last = msg;
+    if (msg.type === 'SPIN_RESULT') results.push(msg);
   });
+  /** One spin through the real server, exactly as a client would ask for it. */
+  const spinOnce = (): SpinResult => {
+    server.handle('sim', { type: 'SPIN', bet });
+    const result = results.pop();
+    if (!result) throw new Error('The server refused a simulated spin');
+    return result;
+  };
 
   let base = 0,
     feature = 0,
@@ -39,16 +48,14 @@ export function simulate(spins: number, seed = 1): Report {
   for (let i = 0; i < spins; i++) {
     // top the wallet up so a cold streak never stops the run
     server.handle('sim', { type: 'RESET' });
-    server.handle('sim', { type: 'SPIN', bet });
-    let round = last!.outcome.win;
+    let result = spinOnce();
+    let round = result.outcome.win;
     base += round;
-    if (last!.freeSpins) {
-      features++;
-      while (last!.freeSpins) {
-        server.handle('sim', { type: 'SPIN', bet });
-        feature += last!.outcome.win;
-        round += last!.outcome.win;
-      }
+    if (result.freeSpins) features++;
+    while (result.freeSpins) {
+      result = spinOnce();
+      feature += result.outcome.win;
+      round += result.outcome.win;
     }
     if (round > 0) hits++;
     const x = round / bet;

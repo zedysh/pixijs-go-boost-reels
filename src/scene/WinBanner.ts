@@ -7,9 +7,11 @@ import type { Spine } from '@esotericsoftware/spine-pixi-v8';
 import gsap from 'gsap';
 import { BITMAP_FONT, FONT_DISPLAY, FONT_UI, THEME } from './theme';
 
+/** How big a win is, from an ordinary win up. */
 export type Tier = 'win' | 'big' | 'mega' | 'epic';
 /** Win size, in bets, where each tier starts. */
 export const WIN_TIERS = { big: 15, mega: 40, epic: 100 } as const;
+/** The tier of a win of `win` cents at a bet of `bet` cents. */
 export const tierFor = (win: number, bet: number): Tier => {
   const x = bet > 0 ? win / bet : 0;
   return x >= WIN_TIERS.epic ? 'epic' : x >= WIN_TIERS.mega ? 'mega' : x >= WIN_TIERS.big ? 'big' : 'win';
@@ -18,6 +20,7 @@ const TITLES: Record<Tier, string> = { win: 'Nice win', big: 'Big win', mega: 'M
 const COUNT_SECONDS: Record<Tier, number> = { win: 1.1, big: 2.6, mega: 4.2, epic: 5.8 };
 const RANK: Record<Tier, number> = { win: 0, big: 1, mega: 2, epic: 3 };
 
+/** Callbacks for sound and effects, so the banner itself stays silent and reusable. */
 export interface WinHooks {
   /** Fires about 24 times during the count, for the tick sound. */
   onTick?: () => void;
@@ -25,9 +28,11 @@ export interface WinHooks {
   onTier?: (tier: Tier) => void;
 }
 
+/** Banner size in design pixels; the scene scales the banner to fit the screen. */
 export const BANNER_W = 440;
 export const BANNER_H = 230;
 
+/** The win panel: Spine coin, title, a counting amount and a note. Amounts are whole cents. */
 export class WinBanner extends Container {
   private title: Text;
   private amount: BitmapText;
@@ -151,10 +156,12 @@ export class WinBanner extends Container {
     this.amount.text = big;
   }
 
+  /** Jump the count-up to its final amount. The promise from `showWin` resolves as usual. */
   skip() {
     if (this.tween?.isActive()) this.tween.progress(1);
   }
 
+  /** Fade out and stop any running count. */
   hide() {
     this.tween?.kill();
     gsap.killTweensOf(this);

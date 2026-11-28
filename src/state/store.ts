@@ -3,10 +3,14 @@
 // frame lives here; animation state stays inside the Pixi scene.
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { BETS, DEFAULT_BET, type Modifier } from '../engine/config';
+import { DEFAULT_RULES, type JurisdictionRules } from '../engine/jurisdiction';
 
+/** Where the spin is: waiting for the server (`spinning`), playing its result back (`resolving`), or idle. */
 export type Phase = 'connecting' | 'idle' | 'spinning' | 'resolving';
+/** HD or Lite. */
 export type Quality = 'high' | 'low';
 
+/** What the chrome shows about a free-spin feature. */
 export interface FeatureView {
   /** Free spins played so far, including the one on screen. */
   played: number;
@@ -15,6 +19,7 @@ export interface FeatureView {
   win: number;
 }
 
+/** The whole slice. Money is whole cents. */
 export interface GameState {
   phase: Phase;
   connection: 'connecting' | 'online' | 'offline';
@@ -30,6 +35,8 @@ export interface GameState {
   notice: string | null;
   sound: boolean;
   quality: Quality;
+  /** The market's rule set, as sent by the server in WELCOME. */
+  rules: JurisdictionRules;
 }
 
 const PREFIX = 'go-boost:';
@@ -63,6 +70,7 @@ const initialState: GameState = {
   notice: null,
   sound: stored('sound') !== 'off',
   quality: stored('quality') === 'low' ? 'low' : 'high',
+  rules: DEFAULT_RULES,
 };
 
 const game = createSlice({
@@ -75,8 +83,9 @@ const game = createSlice({
     transportChosen(s, a: PayloadAction<GameState['transport']>) {
       s.transport = a.payload;
     },
-    welcomed(s, a: PayloadAction<{ balance: number; feature: FeatureView | null }>) {
+    welcomed(s, a: PayloadAction<{ balance: number; feature: FeatureView | null; rules: JurisdictionRules }>) {
       s.balance = a.payload.balance;
+      s.rules = a.payload.rules;
       s.feature = a.payload.feature;
       if (s.phase === 'connecting') s.phase = 'idle';
     },
@@ -153,9 +162,13 @@ const game = createSlice({
   },
 });
 
+/** Action creators for the game slice. */
 export const actions = game.actions;
+/** The slice reducer on its own, for tests. */
 export const reducer = game.reducer;
+/** The app's single store. */
 export const store = configureStore({ reducer: { game: game.reducer } });
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
+/** Select the game slice. */
 export const selectGame = (s: RootState) => s.game;

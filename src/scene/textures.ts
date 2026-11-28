@@ -95,6 +95,7 @@ export function buildBlurStrips(renderer: Renderer, symbols: Texture[], count = 
     return texture;
   });
 }
+/** Size of the pre-smeared reel strips, for the `TilingSprite` that shows them. */
 export const BLUR_STRIP = { cell: STRIP_CELL, rows: STRIP_ROWS };
 
 /** One atlas for every particle, so a single ParticleContainer draws all of them. */

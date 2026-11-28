@@ -25,8 +25,10 @@ import { weighted, type Rng } from './rng';
 
 /** grid[reel][row], row 0 at the top. */
 export type Grid = SymbolId[][];
+/** A position on the grid. */
 export type Cell = readonly [reel: number, row: number];
 
+/** One symbol's win on one evaluation of the grid. */
 export interface WayWin {
   symbol: SymbolId;
   /** How many reels in a row, from the left, the symbol covers (3 to 5). */
@@ -37,6 +39,7 @@ export interface WayWin {
   amount: number;
 }
 
+/** One cascade: what won, what it paid, what was removed and the grid afterwards. */
 export interface CascadeStep {
   wins: WayWin[];
   /** The boost that multiplied this step's wins. */
@@ -48,6 +51,7 @@ export interface CascadeStep {
   grid: Grid;
 }
 
+/** Everything one spin produced. This object is what the server sends and the client replays. */
 export interface SpinOutcome {
   modifier: Modifier;
   /** What the reels land on, before the modifier touches it. */
@@ -121,6 +125,7 @@ export function windowAt(tops: readonly number[]): Grid {
   return STRIPS.map((strip, reel) => Array.from({ length: ROWS }, (_, row) => strip[mod(tops[reel] + row, strip.length)]));
 }
 
+/** What changes between a paid spin and a free spin. */
 export interface SpinOptions {
   /** Boost ladder position to start from. Free spins carry it over from spin to spin. */
   boostStart?: number;
@@ -130,6 +135,10 @@ export interface SpinOptions {
   winRoom?: number;
 }
 
+/**
+ * Play one spin at `bet` cents and return everything that happened.
+ * Pure apart from the numbers it draws from `rng`: the same RNG state gives the same outcome.
+ */
 export function spin(bet: number, rng: Rng, options: SpinOptions = {}): SpinOutcome {
   const cap = options.winRoom ?? bet * MAX_WIN_BETS;
 

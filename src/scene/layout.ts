@@ -3,6 +3,7 @@
 // above. Portrait: the same three stacked, with the meter lying flat.
 import { REELS, ROWS } from '../engine/config';
 
+/** An axis-aligned rectangle in CSS pixels of the canvas. */
 export interface Rect {
   x: number;
   y: number;
@@ -10,6 +11,7 @@ export interface Rect {
   h: number;
 }
 
+/** Everything the scene needs to place itself for one canvas size. All values are CSS pixels. */
 export interface Layout {
   width: number;
   height: number;
@@ -26,6 +28,10 @@ export interface Layout {
 /** Heights of the DOM chrome over the canvas. Must match --top / --bottom in styles.css. */
 export const CHROME = { top: 56, bottomLandscape: 104, bottomPortrait: 172 };
 
+/**
+ * Work out where everything goes for a canvas of `width` × `height` CSS pixels.
+ * Pure: the same size always gives the same layout, which is what the layout tests rely on.
+ */
 export function computeLayout(width: number, height: number): Layout {
   const orientation = width >= height * 0.95 ? 'landscape' : 'portrait';
   const top = CHROME.top + 44; // room for the status pill

@@ -6,6 +6,7 @@ import { MODIFIERS, type Modifier } from '../engine/config';
 import type { Rect } from './layout';
 import { FONT_DISPLAY, THEME } from './theme';
 
+/** What the reel shows for each modifier. Also used by the status line. */
 export const MODIFIER_LABELS: Record<Modifier, string> = {
   none: 'No FX',
   boost1: 'Boost +1',
@@ -13,6 +14,7 @@ export const MODIFIER_LABELS: Record<Modifier, string> = {
   wilds: 'Wild drop',
 };
 
+/** See the file header. */
 export class ModifierReel extends Container {
   private panel = new Graphics();
   private clip = new Graphics();
@@ -36,6 +38,7 @@ export class ModifierReel extends Container {
     this.eventMode = 'none';
   }
 
+  /** Fit into `rect` (CSS pixels). */
   layout(rect: Rect) {
     this.position.set(rect.x + rect.w / 2, rect.y + rect.h / 2);
     this.h = rect.h;
@@ -75,6 +78,7 @@ export class ModifierReel extends Container {
     );
   }
 
+  /** Stop rolling and show `modifier`. Resolves when the label has dropped in. */
   land(modifier: Modifier): Promise<void> {
     this.roll?.kill();
     this.roll = null;
@@ -87,6 +91,7 @@ export class ModifierReel extends Container {
     });
   }
 
+  /** Stop rolling and show the idle label, for a spin that never got a result. */
   reset() {
     this.roll?.kill();
     this.roll = null;
