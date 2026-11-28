@@ -1,0 +1,6 @@
+/* The app locks the page for the game canvas; stories need to scroll and to position chrome
+   inside their own frame instead of the viewport. */
+html, body, #storybook-root { height: auto; }
+body { overflow: auto; user-select: auto; }
+.story-frame { position: relative; width: min(100vw, 960px); height: 220px; overflow: hidden; border-radius: 12px; background: #0b2130; }
+.story-frame.tall { height: 300px; }

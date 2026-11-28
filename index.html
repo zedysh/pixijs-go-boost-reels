@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#061018" />
+    <title>Go!Boost Reels · cascading slot demo</title>
+    <meta name="description" content="Go!Boost Reels: a 243-ways cascading slot with a boost meter, built with React, PixiJS v8, Spine and Redux Toolkit. Portfolio demo, no real-money play." />
+    <style>
+      html, body { margin: 0; height: 100%; background: #061018; }
+      #splash {
+        position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+        background: radial-gradient(60% 55% at 50% 45%, #0f2c3d, #061018 70%); transition: opacity 0.45s ease;
+      }
+      #splash.done { opacity: 0; pointer-events: none; }
+      /* five level-meter bars, the same colours as the boost ladder in the game */
+      .splash-meter { display: flex; align-items: flex-end; gap: 7px; height: 64px; }
+      .splash-meter i { width: 12px; border-radius: 3px; animation: splash-level 0.9s ease-in-out infinite alternate; }
+      .splash-meter i:nth-child(1) { height: 30%; background: #3de07a; }
+      .splash-meter i:nth-child(2) { height: 55%; background: #a4e23c; animation-delay: -0.2s; }
+      .splash-meter i:nth-child(3) { height: 80%; background: #ffd23e; animation-delay: -0.4s; }
+      .splash-meter i:nth-child(4) { height: 60%; background: #ff8a2e; animation-delay: -0.6s; }
+      .splash-meter i:nth-child(5) { height: 100%; background: #ff3b4e; animation-delay: -0.8s; }
+      @keyframes splash-level { to { transform: scaleY(0.45); } }
+      .splash-meter i { transform-origin: bottom; }
+      @media (prefers-reduced-motion: reduce) { .splash-meter i { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <!-- Painted by the HTML parser, before any script runs: the player sees the brand at once. -->
+    <div id="splash" role="status" aria-label="Loading Go!Boost Reels">
+      <span class="splash-meter"><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
