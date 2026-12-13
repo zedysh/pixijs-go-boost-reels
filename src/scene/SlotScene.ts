@@ -50,7 +50,8 @@ const BEAT = 60 / 112 / 2; // an eighth note at the music's tempo, for the equal
 
 /** See the file header. */
 export class SlotScene {
-  private app = new Application();
+  /** Public for the ?debug tools, which read its renderer, ticker and stage. */
+  readonly app = new Application();
   private bg = new Graphics();
   private featureGlow = new Graphics();
   private bars: { sprite: Sprite; target: number }[] = [];

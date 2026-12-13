@@ -40,10 +40,27 @@ URL options:
 
 - `?server=ws://…` connects to a WebSocket server.
 - `?rules=ukgc` plays under the Great Britain rule set: a spin takes at least 2.5 seconds and cannot be cut short. The server enforces it too.
-- `?debug` shows a small panel (frame rate and four buttons that ask for a free-spins trigger, a big win, a wild drop or a long cascade) and exposes `window.__boost` (scene, store, controller). A forced result is still a real spin: the server re-spins with its own RNG until the outcome matches, and only when it was started with forcing allowed (the in-browser worker in debug mode, or `ALLOW_FORCE=1 npm run server`). A production server ignores the field, and there is a test for that.
+- `?spector` adds Spector.js to the debug tools (see [Debug tools](#debug-tools)).
+- `?debug` opens the debug panel and shows a small panel (frame rate and four buttons that ask for a free-spins trigger, a big win, a wild drop or a long cascade) and exposes `window.__boost` (scene, store, controller). A forced result is still a real spin: the server re-spins with its own RNG until the outcome matches, and only when it was started with forcing allowed (the in-browser worker in debug mode, or `ALLOW_FORCE=1 npm run server`). A production server ignores the field, and there is a test for that.
 - `?noauto` turns the quality governor off.
 
 Server environment: `SEED=10` makes every spin reproducible (seed 10 opens with free spins, 164 with a wild drop, 407 with a big win), `ALLOW_FORCE=1`, `RULES=ukgc`.
+
+## Debug tools
+
+Add `?debug` to any URL, local or live (https://www.deme.codes/games/casino/go-boost-reels/play?debug). A panel opens on the right:
+
+| | |
+| --- | --- |
+| **Stats** | Frame rate (and the worst frame), frame time with a graph, CPU time inside `renderer.render`, and per frame: draw calls, triangles, shader and texture binds, render-target switches, texture and buffer uploads. Then GPU textures and their estimated memory, scene size (objects, how many are drawn, by kind), interactive objects, renderer, resolution, GPU and JS heap. |
+| **Time** | Pause, step one frame, slow motion. Moves the Pixi ticker, the shared ticker and GSAP together. |
+| **Draw** | Boxes over everything that draws, coloured by kind (sprite, text, graphics, mesh, particles, Spine), and every hit area in red, perspective included. Renderer resolution, to see what fill rate costs. |
+| **Inspect** | The scene graph and the texture list (biggest first) in the console; the frame saved as a PNG; the game's own state. |
+| **Spector.js** | `?spector` starts [Spector.js](https://spector.babylonjs.com) before PixiJS creates its WebGL context; "Capture one frame" lists every GL call with its state, shader source, textures and the framebuffer after each draw. |
+| **PixiJS DevTools** | The page registers with the [PixiJS DevTools](https://chromewebstore.google.com/detail/pixijs-devtools/aamddddknhcagpehecnhphigffljadon) extension: scene tree, live properties, textures and render instructions in a Chrome DevTools tab. |
+| **Game** | Quality (HD/Lite) and a log of the game state, plus forced results. |
+
+Draw calls are counted by wrapping the WebGL context's draw methods (PixiJS v8 has no counter), so they include everything: the batcher, filters, masks, render textures and Spine. None of it is in the bundle a player downloads: `src/debug` loads with a dynamic import only when the URL asks for it.
 
 ## Documentation
 
