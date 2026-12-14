@@ -6,7 +6,8 @@ import { DEBUG, OPENING_GRID, controller } from './game/controller';
 import { SlotScene } from './scene/SlotScene';
 import { actions, selectGame, store, type AppDispatch } from './state/store';
 import { ControlBar, DebugPanel, InfoDialog, Notice, StatusPill, TopBar } from './ui/components';
-import { DEBUG_TOOLS, SPECTOR } from './debug/flags';
+import { DEBUG_TOOLS, SPECTOR, listenForDebugKey } from './debug/flags';
+import { READY_MARK } from './debug/loading';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -29,6 +30,8 @@ export default function App() {
     // A function, not the flag itself: TypeScript narrows a flag across awaits and calls the later checks dead.
     const gone = () => cancelled;
     let detachDebug: (() => void) | undefined;
+    // With the tools off, the debug key (`) reloads with ?debug; with them on, it shows and hides them.
+    const stopDebugKey = listenForDebugKey();
     // Spector has to wrap getContext before PixiJS asks for one.
     const spectorReady = SPECTOR ? import('./debug/spector').then((m) => m.startSpector()) : Promise.resolve();
     void spectorReady.then(async () => {
@@ -39,6 +42,7 @@ export default function App() {
       }
       controller.attach(scene);
       controller.start();
+      performance.mark(READY_MARK);
       // the HTML splash in index.html has done its job
       const splash = document.getElementById('splash');
       splash?.classList.add('done');
@@ -46,7 +50,7 @@ export default function App() {
       if (DEBUG_TOOLS) {
         const { attachDebug } = await import('./debug');
         if (gone()) return;
-        detachDebug = attachDebug(scene.app, {
+        const debug = attachDebug(scene.app, {
           title: 'Go!Boost Reels',
           extra: (folder) => {
             const game = { quality: store.getState().game.quality };
@@ -66,10 +70,12 @@ export default function App() {
             folder.add({ log: () => console.log(store.getState().game) }, 'log').name('Log game state');
           },
         });
+        detachDebug = () => debug.destroy();
       }
     });
     return () => {
       cancelled = true;
+      stopDebugKey();
       detachDebug?.();
       controller.stop();
       scene.destroy();
