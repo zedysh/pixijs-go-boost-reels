@@ -8,6 +8,7 @@ import { actions, selectGame, store, type AppDispatch } from './state/store';
 import { ControlBar, DebugPanel, InfoDialog, Notice, StatusPill, TopBar } from './ui/components';
 import { DEBUG_TOOLS, SPECTOR, listenForDebugKey } from './debug/flags';
 import { READY_MARK } from './debug/loading';
+import { DevDebugButton } from './debug/DevDebugButton';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -109,6 +110,7 @@ export default function App() {
   return (
     <div className="app">
       <div ref={host} className="stage" />
+      {import.meta.env.DEV && <DevDebugButton />}
       <TopBar
         connection={g.connection}
         transport={g.transport}
